@@ -144,6 +144,14 @@ target_compile_definitions(freesbee-terminal PRIVATE
 
 # forkpty lives in libutil on FreeBSD and Linux (glibc < 2.34).
 find_library(UTIL_LIBRARY util)
+
+if(BUILD_TESTING)
+    add_executable(test_pty tests/test_pty.cpp src/engine/pty_process.h src/engine/pty_process.cpp)
+    target_include_directories(test_pty PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(test_pty PRIVATE Qt6::Core $<$<BOOL:${UTIL_LIBRARY}>:${UTIL_LIBRARY}>)
+    add_test(NAME terminal_pty COMMAND test_pty)
+    set_tests_properties(terminal_pty PROPERTIES TIMEOUT 60)
+endif()
 target_link_libraries(freesbee-terminal PRIVATE
     Qt6::Core
     Qt6::Gui

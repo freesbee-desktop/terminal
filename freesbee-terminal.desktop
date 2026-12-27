@@ -1,10 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Terminal
+Name[pt_BR]=Terminal
 GenericName=Terminal Emulator
+GenericName[pt_BR]=Emulador de Terminal
 Comment=Command-line terminal for Freesbee
+Comment[pt_BR]=Terminal de linha de comando para o Freesbee
 Exec=freesbee-terminal
 Icon=freesbee-terminal
 Terminal=false
 Categories=System;TerminalEmulator;
 Keywords=terminal;shell;console;command;sh;zsh;bash;
+Keywords[pt_BR]=terminal;shell;console;comando;linha de comando;sh;zsh;bash;

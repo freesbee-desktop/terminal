@@ -11,7 +11,9 @@
 namespace terminal {
 
 // Spawns a child shell/command inside a POSIX pseudo-terminal (forkpty) and
-// streams output asynchronously via QSocketNotifier.
+// streams output asynchronously via QSocketNotifier. Input the child is not
+// reading yet waits in a queue; an exited or terminated child is reaped in
+// the background, so none is left as a zombie.
 class PtyProcess final : public QObject {
     Q_OBJECT
 
@@ -30,17 +32,23 @@ public:
 
 signals:
     void dataReceived(const QByteArray &data);
+    // Once the child is gone: its exit status, 128 + the signal that ended
+    // it, or -1 when it did not exit within a moment of closing the terminal.
     void exited(int exitCode);
 
 private slots:
     void onReadyRead();
+    void onReadyWrite();
 
 private:
+    void flushPending();
     void cleanup();
 
     int m_masterFd = -1;
     pid_t m_childPid = -1;
     QSocketNotifier *m_notifier = nullptr;
+    QSocketNotifier *m_writeNotifier = nullptr;
+    QByteArray m_pending; // input the PTY could not take yet
 };
 
 } // namespace terminal

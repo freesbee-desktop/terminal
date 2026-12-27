@@ -77,12 +77,12 @@
     </message>
     <message>
         <location line="+2"/>
-        <location line="+236"/>
+        <location line="+238"/>
         <source>New Tab</source>
         <translation>Nova aba</translation>
     </message>
     <message>
-        <location line="-235"/>
+        <location line="-237"/>
         <source>Close Tab</source>
         <translation>Fechar aba</translation>
     </message>
@@ -98,24 +98,24 @@
     </message>
     <message>
         <location line="+2"/>
-        <location line="+224"/>
+        <location line="+226"/>
         <source>Copy</source>
         <translation>Copiar</translation>
     </message>
     <message>
-        <location line="-223"/>
-        <location line="+224"/>
+        <location line="-225"/>
+        <location line="+226"/>
         <source>Paste</source>
         <translation>Colar</translation>
     </message>
     <message>
-        <location line="-222"/>
-        <location line="+225"/>
+        <location line="-224"/>
+        <location line="+227"/>
         <source>Clear</source>
         <translation>Limpar</translation>
     </message>
     <message>
-        <location line="-221"/>
+        <location line="-223"/>
         <source>View</source>
         <translation>Exibir</translation>
     </message>
@@ -136,24 +136,24 @@
     </message>
     <message>
         <location line="+3"/>
-        <location line="+216"/>
+        <location line="+218"/>
         <source>Light Mode</source>
         <translation>Modo claro</translation>
     </message>
     <message>
-        <location line="-216"/>
-        <location line="+216"/>
+        <location line="-218"/>
+        <location line="+218"/>
         <source>Dark Mode</source>
         <translation>Modo escuro</translation>
     </message>
     <message>
-        <location line="-210"/>
+        <location line="-212"/>
         <source>Help</source>
         <translation>Ajuda</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+209"/>
+        <location line="+211"/>
         <source>About Terminal</source>
         <translation>Sobre o Terminal</translation>
     </message>
@@ -161,7 +161,7 @@
 <context>
     <name>main</name>
     <message>
-        <location filename="../src/main.cpp" line="+49"/>
+        <location filename="../src/main.cpp" line="+79"/>
         <source>Terminal</source>
         <translation>Terminal</translation>
     </message>
@@ -190,6 +190,11 @@
         <source>Start in dark mode.</source>
         <translation>Iniciar em modo escuro.</translation>
     </message>
+    <message>
+        <location line="+12"/>
+        <source>-e needs a command to run.</source>
+        <translation>-e precisa de um comando para executar.</translation>
+    </message>
 </context>
 <context>
     <name>terminal::TerminalSurface</name>
@@ -199,7 +204,7 @@
         <translation>Terminal</translation>
     </message>
     <message>
-        <location line="+72"/>
+        <location line="+74"/>
         <source>Failed to start shell session.<byte value="xd"/>
 </source>
         <translation>Não foi possível iniciar a sessão do shell.<byte value="xd"/>

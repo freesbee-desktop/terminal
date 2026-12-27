@@ -1,8 +1,12 @@
 #include "engine/pty_process.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QPointer>
+#include <QTimer>
 
 #include <cerrno>
+#include <algorithm>
 #include <csignal>
 #include <cstdlib>
 #include <fcntl.h>
@@ -20,7 +24,11 @@
 #include <pty.h>
 #endif
 
+#include <functional>
+#include <memory>
 #include <vector>
+
+extern char **environ;
 
 namespace terminal {
 
@@ -35,6 +43,73 @@ QString resolveUserShell()
         return QString::fromLocal8Bit(pw->pw_shell);
 
     return QStringLiteral("/bin/sh");
+}
+
+// The child's environment, made before fork: after it, in a process with
+// threads (Qt has several), only async-signal-safe calls are safe, and
+// setenv may allocate. The strings live in storage until exec.
+std::vector<char *> childEnvironment(QList<QByteArray> &storage)
+{
+    static const QByteArrayList dropped = {"TERM=", "COLORTERM=", "FREESBEE_SCREENSHOT="};
+    for (char **e = environ; e && *e; ++e) {
+        const QByteArray entry(*e);
+        if (std::none_of(dropped.cbegin(), dropped.cend(),
+                         [&](const QByteArray &d) { return entry.startsWith(d); }))
+            storage.append(entry);
+    }
+    storage.append("TERM=xterm-256color");
+    storage.append("COLORTERM=truecolor");
+    std::vector<char *> env;
+    env.reserve(static_cast<size_t>(storage.size()) + 1);
+    for (QByteArray &entry : storage)
+        env.push_back(entry.data());
+    env.push_back(nullptr);
+    return env;
+}
+
+int exitCodeOf(int status)
+{
+    if (WIFEXITED(status))
+        return WEXITSTATUS(status);
+    if (WIFSIGNALED(status))
+        return 128 + WTERMSIG(status);
+    return -1;
+}
+
+// Reaps pid without blocking the interface: checks every 50 ms, from a timer
+// owned by the application, so it goes on after the PtyProcess is deleted
+// (a closed tab). done(exitCode) runs once: when the child is reaped, or with
+// -1 after reportAfterMs if it is still there. killAfterMs > 0 sends SIGKILL
+// to a child still running then (one that ignored SIGHUP).
+void reapLater(pid_t pid, int reportAfterMs, int killAfterMs, std::function<void(int)> done)
+{
+    auto *timer = new QTimer(QCoreApplication::instance());
+    auto waited = std::make_shared<int>(0);
+    auto pending = std::make_shared<std::function<void(int)>>(std::move(done));
+    const auto report = [pending](int code) {
+        if (*pending) {
+            const auto callback = std::move(*pending);
+            *pending = nullptr;
+            callback(code);
+        }
+    };
+    timer->setInterval(50);
+    QObject::connect(timer, &QTimer::timeout, timer, [=] {
+        int status = 0;
+        const pid_t r = ::waitpid(pid, &status, WNOHANG);
+        if (r == pid || (r < 0 && errno != EINTR)) {
+            timer->stop();
+            timer->deleteLater();
+            report(r == pid ? exitCodeOf(status) : -1);
+            return;
+        }
+        *waited += 50;
+        if (*waited >= reportAfterMs)
+            report(-1);
+        if (killAfterMs > 0 && *waited == killAfterMs)
+            ::kill(pid, SIGKILL);
+    });
+    timer->start();
 }
 
 } // namespace
@@ -79,16 +154,18 @@ bool PtyProcess::start(int rows, int cols,
         ? QDir::homePath().toLocal8Bit()
         : workingDirectory.toLocal8Bit();
 
+    QList<QByteArray> envStorage;
+    std::vector<char *> envp = childEnvironment(envStorage);
+
     int masterFd = -1;
     const pid_t pid = forkpty(&masterFd, nullptr, nullptr, &ws);
     if (pid < 0)
         return false;
 
     if (pid == 0) {
-        // Child process: clean environment, move to working directory, exec directly.
-        setenv("TERM", "xterm-256color", 1);
-        setenv("COLORTERM", "truecolor", 1);
-        unsetenv("FREESBEE_SCREENSHOT");
+        // Child process: only async-signal-safe calls until exec. The
+        // environment was made before fork (childEnvironment).
+        environ = envp.data();
 
         if (!workDirBytes.isEmpty()) {
             if (chdir(workDirBytes.constData()) != 0) {
@@ -141,20 +218,50 @@ void PtyProcess::write(const QByteArray &data)
 {
     if (m_masterFd < 0 || data.isEmpty())
         return;
+    // In order: after what is still waiting.
+    m_pending.append(data);
+    if (!m_writeNotifier || !m_writeNotifier->isEnabled())
+        flushPending();
+}
 
-    const char *ptr = data.constData();
-    qsizetype remaining = data.size();
-    while (remaining > 0) {
-        const ssize_t written = ::write(m_masterFd, ptr, static_cast<size_t>(remaining));
+// Writes what the PTY takes now; the rest waits for it to be writable again
+// (a big paste, or a program that is not reading its input yet).
+void PtyProcess::flushPending()
+{
+    qsizetype done = 0;
+    while (done < m_pending.size()) {
+        const ssize_t written = ::write(m_masterFd, m_pending.constData() + done,
+                                        static_cast<size_t>(m_pending.size() - done));
         if (written > 0) {
-            ptr += written;
-            remaining -= written;
+            done += written;
         } else if (written < 0 && errno == EINTR) {
             continue;
+        } else if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            break;
         } else {
+            m_pending.clear(); // the PTY is gone: onReadyRead ends the session
+            done = 0;
             break;
         }
     }
+    m_pending.remove(0, done);
+
+    if (m_pending.isEmpty()) {
+        if (m_writeNotifier)
+            m_writeNotifier->setEnabled(false);
+        return;
+    }
+    if (!m_writeNotifier) {
+        m_writeNotifier = new QSocketNotifier(m_masterFd, QSocketNotifier::Write, this);
+        connect(m_writeNotifier, &QSocketNotifier::activated, this, &PtyProcess::onReadyWrite);
+    }
+    m_writeNotifier->setEnabled(true);
+}
+
+void PtyProcess::onReadyWrite()
+{
+    if (m_masterFd >= 0)
+        flushPending();
 }
 
 void PtyProcess::resize(int rows, int cols)
@@ -173,9 +280,10 @@ void PtyProcess::terminate()
     const pid_t pid = m_childPid;
     cleanup();
     if (pid > 0) {
+        // Closing the PTY hangs up the session too; a child still there after
+        // three seconds is killed. Either way it is reaped, not left a zombie.
         ::kill(pid, SIGHUP);
-        int status = 0;
-        ::waitpid(pid, &status, WNOHANG);
+        reapLater(pid, 3000, 3000, nullptr);
     }
 }
 
@@ -186,42 +294,57 @@ void PtyProcess::onReadyRead()
 
     char buf[8192];
     QByteArray chunk;
+    bool closed = false;
     for (;;) {
         const ssize_t n = ::read(m_masterFd, buf, sizeof(buf));
         if (n > 0) {
             chunk.append(buf, static_cast<qsizetype>(n));
+            // Enough for one go: hand it over and let the event loop run (the
+            // notifier fires again for the rest). Not the end of the session.
             if (chunk.size() >= 65536)
                 break;
         } else if (n == 0) {
+            closed = true;
             break;
+        } else if (errno == EINTR) {
+            continue;
         } else {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                if (!chunk.isEmpty())
-                    emit dataReceived(chunk);
-                return;
-            }
-            if (errno == EINTR)
-                continue;
+            // EAGAIN: nothing more for now. EIO (or another error): the
+            // slave side closed, the shell exited.
+            closed = errno != EAGAIN && errno != EWOULDBLOCK;
             break;
         }
     }
 
     if (!chunk.isEmpty())
         emit dataReceived(chunk);
+    if (!closed)
+        return;
 
-    // EOF or EIO on PTY master means the slave side closed (shell exited).
-    int exitCode = 0;
-    if (m_childPid > 0) {
-        int status = 0;
-        if (::waitpid(m_childPid, &status, WNOHANG) > 0 && WIFEXITED(status))
-            exitCode = WEXITSTATUS(status);
-    }
+    // The exit status comes once the child is reaped, which can be a moment
+    // after the PTY closed. One that lingers without its terminal for half a
+    // minute is killed, so the reaping ends.
+    const pid_t pid = m_childPid;
     cleanup();
-    emit exited(exitCode);
+    if (pid <= 0) {
+        emit exited(-1);
+        return;
+    }
+    QPointer<PtyProcess> self(this);
+    reapLater(pid, 2000, 30000, [self](int code) {
+        if (self)
+            emit self->exited(code);
+    });
 }
 
 void PtyProcess::cleanup()
 {
+    if (m_writeNotifier) {
+        m_writeNotifier->setEnabled(false);
+        m_writeNotifier->deleteLater();
+        m_writeNotifier = nullptr;
+    }
+    m_pending.clear();
     if (m_notifier) {
         m_notifier->setEnabled(false);
         m_notifier->deleteLater();

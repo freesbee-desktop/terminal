@@ -42,7 +42,7 @@ terminal/
 ├── docs/help/                  # offline Help pages opened with F1 (en, pt_BR)
 ├── docs/screenshots/           # screenshots for the README
 ├── tools/ci/                   # offscreen smoke test run by CI
-└── tests/                      # unit tests for VTermEngine
+└── tests/                      # unit tests for VTermEngine and the PTY (real child processes)
 ```
 
 ## Dependencies (FreeBSD)
