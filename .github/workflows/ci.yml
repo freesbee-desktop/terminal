@@ -1,5 +1,6 @@
 # Builds freesbee-terminal on FreeBSD, runs the engine unit tests, checks QML
-# with qmllint and runs the offscreen smoke test (tools/ci/smoke.sh).
+# with qmllint and runs the offscreen smoke test (tools/ci/smoke.sh)
+# and checks the app icon against the guidelines (tools/icon-lint.py).
 name: CI
 
 on:
@@ -34,7 +35,7 @@ jobs:
           release: ${{ matrix.release }}
           usesh: true
           prepare: |
-            pkg install -y cmake ninja git pkgconf qt6-base qt6-declarative qt6-tools libvterm
+            pkg install -y cmake ninja git pkgconf qt6-base qt6-declarative qt6-tools libvterm python3 librsvg2-rust
           run: |
             set -e
             freebsd-version
@@ -45,6 +46,7 @@ jobs:
             ctest --test-dir build --output-on-failure
             cmake --build build --target freesbee-terminal_qmllint
             sh tools/ci/smoke.sh build shots
+            python3 tools/icon-lint.py assets/icons
 
       - name: Upload screenshots
         if: always()
