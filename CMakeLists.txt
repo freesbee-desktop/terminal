@@ -91,6 +91,12 @@ if(BUILD_TESTING)
 endif()
 
 # ---------------------------------------------------------------- FreesbeeUI
+# An installed Freesbee first (its port installs FreesbeeUI's package, so a
+# port of this app downloads nothing while building); without one, fetch
+# freesbee and build FreesbeeUI into this app.
+if(NOT TARGET FreesbeeUI::FreesbeeUI)
+    find_package(FreesbeeUI 0.45 QUIET)
+endif()
 if(NOT TARGET FreesbeeUI::FreesbeeUI)
     set(FREESBEE_GIT_REPOSITORY "https://github.com/freesbee-desktop/freesbee.git"
         CACHE STRING "Freesbee git repository")
@@ -126,10 +132,17 @@ foreach(_qml IN LISTS TERMINAL_QML_FILES)
     set_source_files_properties("${_qml}" PROPERTIES QT_RESOURCE_ALIAS "${_qml_name}")
 endforeach()
 
+# The QML modules this app's QML imports: the targets when FreesbeeUI is
+# built here, the installed modules (by URI) otherwise.
+if(TARGET FreesbeeUI)
+    set(_freesbee_qml_dependencies TARGET FreesbeeUI TARGET Mahina)
+else()
+    set(_freesbee_qml_dependencies Freesbee.UI Mahina)
+endif()
 qt_add_qml_module(freesbee-terminal
     URI Freesbee.Terminal
     VERSION 1.0
-    DEPENDENCIES TARGET FreesbeeUI TARGET Mahina
+    DEPENDENCIES ${_freesbee_qml_dependencies}
     QML_FILES ${TERMINAL_QML_FILES}
     RESOURCES
         assets/icons/freesbee-terminal.svg
